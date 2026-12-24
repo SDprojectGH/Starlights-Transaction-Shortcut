@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "today_jalali": "1405/10/03",
+  "persons": [
+    { "id": 1, "name": "صادق" },
+    { "id": 2, "name": "نمونه شخص دوم" }
+  ],
+  "accounts": [
+    { "id": 1, "name": "بانک ملت" },
+    { "id": 2, "name": "نقدی" }
+  ],
+  "categories": [
+    { "id": 5, "name": "خوراک" },
+    { "id": 6, "name": "حمل‌ونقل" }
+  ]
+}
