@@ -1,52 +1,113 @@
 # Starlights External API Contract
 
-**Status:** Based on the API deployment details supplied for the Starlights website. The live endpoints have not been called from this repository because the private bearer token is not available here.
+**Status:** This contract is checked against the supplied `external_api.php` source. The live endpoints have not been called because no private API token was supplied.
 
 Base URL:
 
 `https://starlights.ir/external_api.php`
 
-Every request must include:
+Every request requires one of these headers:
 
 ```http
 Authorization: Bearer YOUR_TOKEN
 ```
 
-For POST requests also include:
+If the host strips Authorization, the API also accepts:
 
 ```http
-Content-Type: application/json
+X-API-Token: YOUR_TOKEN
 ```
 
-## 1. Health check
+POST requests also require `Content-Type: application/json`.
 
-`GET /external_api.php?endpoint=health`
+## Response schemas
 
-Use this to test API authentication and database connectivity before loading the form. Do not assume it returns the current Jalali date; the deployment notes only specify it as a connection/database health check.
+### Health
 
-## 2. Load people
+`GET ?endpoint=health`
 
-`GET /external_api.php?endpoint=people`
+Success response:
 
-Returns the people list. Each item provides the original `id`, a sequential `index`, and `numeric_id`. Use the exact `id` returned by the API when submitting a transaction.
+```json
+{
+  "success": true,
+  "status": "ok",
+  "token_name": "shortcut",
+  "mysql": "connected",
+  "time": "2026-12-24T12:00:00+00:00"
+}
+```
 
-## 3. Load categories
+`mysql` can be `connected` or `json_fallback`. The endpoint does **not** return today's Jalali date.
 
-`GET /external_api.php?endpoint=categories`
+### People
 
-Returns categories. Each item provides `id`, `index`, and `numeric_id`. Preserve the exact `id`; it may be a string such as `cat-5`.
+`GET ?endpoint=people`
 
-The API can infer transaction type (income/expense) from the selected category if `type` is omitted.
+```json
+{
+  "success": true,
+  "count": 1,
+  "data": [
+    {
+      "id": "p-123",
+      "name": "Example",
+      "index": 1,
+      "numeric_id": 123
+    }
+  ]
+}
+```
 
-## 4. Load accounts
+The item may also include source fields such as `phone` and `note`.
 
-`GET /external_api.php?endpoint=accounts`
+### Categories
 
-Returns accounts. Each item provides `id`, `index`, and `numeric_id`. Preserve the exact `id` returned.
+`GET ?endpoint=categories`
 
-## 5. Create transaction
+```json
+{
+  "success": true,
+  "count": 1,
+  "data": [
+    {
+      "id": "cat-5",
+      "name": "Groceries",
+      "type": "expense",
+      "color": "#888888",
+      "icon": "shopping-cart",
+      "index": 1,
+      "numeric_id": 5
+    }
+  ]
+}
+```
 
-`POST /external_api.php?endpoint=transactions`
+### Accounts
+
+`GET ?endpoint=accounts`
+
+```json
+{
+  "success": true,
+  "count": 1,
+  "data": [
+    {
+      "id": "acc-1",
+      "name": "Cash",
+      "initialBalance": 0,
+      "index": 1,
+      "numeric_id": 1
+    }
+  ]
+}
+```
+
+For all three list endpoints, the actual response is an object containing `success`, `count`, and `data`. The Shortcut must select from `data`, display each item's `name`, and retain its exact `id` for submission. Do not rely on `index` or `numeric_id` when the exact ID is available.
+
+## Create transaction
+
+`POST ?endpoint=transactions`
 
 Example request:
 
@@ -55,39 +116,71 @@ Example request:
   "title": "خرید سوپرمارکت",
   "amount": 500000,
   "date": "1405/10/03",
-  "person_id": 2,
-  "account_id": 1,
-  "category_id": 5,
+  "person_id": "p-123",
+  "account_id": "acc-1",
+  "category_id": "cat-5",
   "source": "ios_shortcut",
   "request_id": "unique-request-id"
 }
 ```
 
-Field notes:
-- `title`: transaction title.
-- `amount`: amount in toman. The API normalizes Persian/Arabic numerals.
-- `date`: Jalali date. The API normalizes Persian/Arabic numerals.
-- `person_id`, `account_id`, `category_id`: exact IDs returned by the corresponding GET endpoint. The API also accepts numeric IDs and sequential indexes, but the Shortcut should prefer the exact `id`.
-- `source`: use `ios_shortcut`.
-- `request_id`: unique identifier for this logical submission.
-- `type`: optional; if omitted, the API infers income/expense from the category.
-- `description` and `tag_id`: optional.
+Required fields:
+- `title`: non-empty string, up to 255 characters.
+- `amount`: positive numeric amount in toman.
+- `date`: Jalali date in `YYYY/MM/DD` format.
+- `person_id`, `account_id`, `category_id`: exact IDs from the corresponding list endpoint.
+- `request_id`: unique string, 1–128 characters; allowed characters are English letters, digits, dot, underscore, colon and hyphen.
 
-The deployment notes state that retrying an identical request with the same `request_id` returns a duplicate response instead of inserting a second transaction. Reusing the same `request_id` with different request data returns HTTP 409.
+Optional fields:
+- `source`: defaults to `external_api`; Shortcut should send `ios_shortcut`.
+- `type`: `income` or `expense`. If omitted, inferred from the selected category's `type`.
+- `description` (or `note`), `tag_id`.
 
-## Shortcut request sequence
+New transaction response (HTTP 201):
 
-1. GET `health` and stop with an error message if the connection/authentication check fails.
-2. GET `people`, `accounts`, and `categories`.
-3. Build the three selection menus from the returned names, retaining each item's exact `id`.
+```json
+{
+  "success": true,
+  "duplicate": false,
+  "message": "تراکنش با موفقیت ثبت شد.",
+  "request_id": "unique-request-id",
+  "source": "ios_shortcut",
+  "transaction_id": "tx-...",
+  "transaction": {
+    "id": "tx-...",
+    "title": "خرید سوپرمارکت",
+    "amount": 500000,
+    "type": "expense",
+    "categoryId": "cat-5",
+    "personId": "p-123",
+    "accountId": "acc-1",
+    "tagId": "",
+    "date": "1405/10/03",
+    "timestamp": 1798113600000,
+    "description": "",
+    "receiptUrl": ""
+  }
+}
+```
+
+A retry using the same `request_id` and identical transaction data returns HTTP 200 with `success: true` and `duplicate: true`. Reusing that ID with different transaction data returns HTTP 409. Preserve the same request ID only when retrying the same logical submission; generate a new one for every new transaction.
+
+## Shortcut flow
+
+1. Call `health` and stop if `success` is not true.
+2. GET `people`, `accounts`, and `categories`; read each list from the response's `data` array.
+3. Build selection menus from each item's `name`, while retaining the selected item's exact `id`.
 4. Ask for title, amount, and Jalali date.
-5. POST the transaction body to `endpoint=transactions`.
-6. Display the API response, distinguishing a new success from `duplicate: true` and HTTP 409.
+5. POST the JSON body to `transactions`.
+6. Show success only when the response's `success` is true; distinguish `duplicate: true` from a new insert.
 
-## Security notes
+## Date limitation
 
-- The raw token belongs only in the private Shortcut. Never commit it to GitHub.
+The supplied source has no `today_jalali` endpoint or Jalali date field in `health`. The Shortcut must either convert the current date to Jalali on-device or the API must be extended to return today's Jalali date. Do not treat the server's ISO `time` field as a Jalali date.
+
+## Security
+
+- Keep the raw token only in the private Shortcut. Never commit it to GitHub.
 - The server stores SHA-256 token hashes, not raw tokens.
-- The API should remain HTTPS-only and should not enable permissive CORS.
-- Keep the same `request_id` when retrying a request after a network interruption; generate a new one for a new transaction.
-- The server-side config file must not be publicly accessible.
+- Keep the endpoint HTTPS-only and do not enable permissive CORS.
+- Ensure `external_api_config.php` is outside the public web root where possible, or deny web access to it.
